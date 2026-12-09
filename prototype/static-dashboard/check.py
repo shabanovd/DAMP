@@ -1,0 +1,126 @@
+"""Проверка статичной копии дашборда: страница без сервера, путь рисунка считает движок в браузере (прототип).
+
+Поднимает `site/` файловым сервером, открывает страницу в Chrome (playwright, headless) и проверяет:
+  * карты загрузились из data/model.json (пять карточек: уровень 0 + четыре уровня);
+  * движок поднялся (Pyodide + код DAMP + снимок) и написал «считает в браузере»;
+  * кнопка «пример» даёт путь рисунка из заготовки и ответ памяти — быстро;
+  * кисть считает путь настоящим кодом DAMP: рисуем круг — ответ «0» (не ближайшая заготовка!);
+  * ?pin=уровень:кусочек показывает цепочку кусочков;
+  * в консоли нет ошибок.
+
+    python prototype/static-dashboard/check.py
+"""
+from __future__ import annotations
+
+import functools
+import math
+import threading
+import time
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+SITE = Path(__file__).resolve().parent / "site"
+PORT = 8767
+BOOT_SECONDS = 300  # Pyodide + 600 МБ снимка в браузере
+DRAW_SECONDS = 120  # первый путь рисунка: детекторы уровней строятся при первом счёте
+
+
+def serve() -> ThreadingHTTPServer:
+    """Файловый сервер поверх site/: как GitHub Pages, только на этом компьютере."""
+    class Quiet(SimpleHTTPRequestHandler):
+        def log_message(self, *args) -> None:  # noqa: ANN002 — не засорять вывод проверки
+            pass
+
+    handler = functools.partial(Quiet, directory=str(SITE))
+    server = ThreadingHTTPServer(("127.0.0.1", PORT), handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+def main() -> None:
+    if not (SITE / "index.html").is_file():
+        raise SystemExit(f"нет {SITE} — сначала export.py")
+    server = serve()
+    address = f"http://127.0.0.1:{PORT}/"
+    problems: list[str] = []
+    try:
+        with sync_playwright() as browser:
+            chrome = browser.chromium.launch(channel="chrome", headless=True)
+            page = chrome.new_page(viewport={"width": 1600, "height": 1000})
+            errors: list[str] = []
+            page.on("pageerror", lambda error: errors.append(f"pageerror: {error}"))
+            page.on("console", lambda message: errors.append(f"console.{message.type}: {message.text}")
+                    if message.type == "error" else None)
+            page.goto(address)
+            page.wait_for_selector("#levels article", timeout=90000)
+            cards = page.locator("#levels article").count()
+            if cards != 5:
+                problems.append(f"карточек {cards}, ждали 5")
+
+            started = time.perf_counter()
+            while time.perf_counter() - started < BOOT_SECONDS:
+                if "считает в браузере" in page.locator("#staticNote").inner_text():
+                    break
+                if "не поднялся" in page.locator("#staticNote").inner_text():
+                    problems.append("движок не поднялся: " + page.locator("#staticNote").inner_text()[:300])
+                    break
+                page.wait_for_timeout(2000)
+            else:
+                problems.append("движок не поднялся за отведённое время")
+            print(f"движок: {time.perf_counter() - started:.0f} с")
+
+            page.click("#example")
+            page.wait_for_function("document.querySelector('#digit').textContent !== '—'", timeout=90000)
+            example = page.locator("#digit").inner_text()
+            memory = page.locator("#memoryDigit").inner_text()
+            print(f"пример (заготовка): читатель {example}, память {memory}")
+            if example not in "0123456789" or memory not in "0123456789":
+                problems.append(f"нет ответа на пример: читатель {example}, память {memory}")
+
+            # Кисть: круг + вертикальный штрих. Ответ считает движок (Pyodide), а не заготовка.
+            page.click("#clear")
+            box = page.locator("#pad").bounding_box()
+            x0, y0, w, h = box["x"], box["y"], box["width"], box["height"]
+            cx, cy, radius = x0 + w / 2, y0 + h / 2, min(w, h) * 0.22
+            page.mouse.move(cx + radius, cy)
+            page.mouse.down()
+            for step in range(1, 60):
+                angle = 2 * math.pi * step / 56
+                page.mouse.move(cx + radius * math.cos(angle), cy + radius * math.sin(angle))
+            page.mouse.up()
+            page.mouse.move(cx, cy - h * 0.2)
+            page.mouse.down()
+            page.mouse.move(cx, cy - h * 0.5)
+            page.mouse.up()
+            drawn_at = time.perf_counter()
+            try:
+                page.wait_for_function("document.querySelector('#digit').textContent === '0'",
+                                       timeout=DRAW_SECONDS * 1000)
+                print(f"кисть (круг): движок ответил 0 за {time.perf_counter() - drawn_at:.1f} с")
+            except Exception:  # noqa: BLE001 — ответ не пришёл: это и есть расхождение
+                answer = page.locator("#digit").inner_text()
+                problems.append(f"на круг ответ {answer!r}, ждали 0 от движка")
+
+            page.goto(address + "?example&pin=2:30")
+            page.wait_for_function("document.querySelector('#digit').textContent !== '—'", timeout=90000)
+            page.wait_for_timeout(1500)
+            trace = page.locator("#traceBody").inner_text()
+            if "Уровень 2" not in trace:
+                problems.append(f"цепочка кусочков не показана: {trace[:80]!r}")
+            page.screenshot(path=str(Path(__file__).resolve().parent / "check.png"))
+            chrome.close()
+    finally:
+        server.shutdown()
+
+    if errors:
+        problems.extend(errors[:5])
+    if problems:
+        raise SystemExit("НЕ СОШЛОСЬ:\n  " + "\n  ".join(problems))
+    print("сошлось: карты, пример, кисть через движок (Pyodide), цепочка кусочков; ошибок в консоли нет")
+    print(f"снимок страницы — {Path(__file__).resolve().parent / 'check.png'}")
+
+
+if __name__ == "__main__":
+    main()

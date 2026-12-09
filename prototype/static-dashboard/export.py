@@ -1,0 +1,165 @@
+"""Выгрузка живого дашборда в статичную папку (прототип, вне пайплайна).
+
+Зачем: проверить, годится ли дашборд как сайт без сервера (GitHub Pages). Страница уже рисует всё по JSON,
+поэтому достаточно один раз снять ответы работающего сервера и подменить `fetch` файлами (site/api.js).
+
+    # 1. поднять дашборд (он отдаёт /api/model, /api/example, /api/see)
+    python client/run.py dashboard --load data/dashboard/trained-1553
+    # 2. снять статичную копию
+    python prototype/static-dashboard/export.py --digit 0 --digit 1 ... --digit 9
+    # 3. посмотреть
+    python -m http.server 8766 --directory prototype/static-dashboard/site
+
+Что кладётся в site/:
+  index.html, dashboard.css, dashboard.js — страница как есть (пути к файлам сделаны относительными),
+  api.js        — подмена fetch: модель, примеры и ответы на рисунки берутся из data/,
+  data/model.json        — ответ /api/model (карты, детекторы, обучающие штрихи),
+  data/examples.json     — картинки t10k для кнопки «пример»,
+  data/sights/<mnist>.json — ответ /api/see на каждую заготовку (полный путь рисунка),
+  data/manifest.json     — что заготовлено: цифра, номер MNIST, картинка, файл ответа.
+
+Ограничение прототипа: путь рисунка страница получает только для заготовок; на произвольный рисунок кисти
+api.js отвечает путём ближайшей заготовки (по пикселям). Настоящая кисть — когда проход считается в браузере.
+"""
+from __future__ import annotations
+
+import argparse
+import base64
+import json
+import shutil
+import sys
+import time
+import urllib.request
+from pathlib import Path
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[2]
+STATIC = ROOT / "client" / "dashboard" / "static"
+OUT = Path(__file__).resolve().parent / "site"
+
+
+def api(url: str, payload: dict | None = None) -> dict:
+    """Запрос к работающему дашборду: GET без тела, POST с JSON."""
+    if payload is None:
+        request = urllib.request.Request(url)
+    else:
+        body = json.dumps(payload).encode("utf-8")
+        request = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(request, timeout=300) as answer:
+        return json.loads(answer.read().decode("utf-8"))
+
+
+def page(index: Path, api_js: bool) -> str:
+    """index.html с относительными путями и подменой fetch перед страницей (api_js)."""
+    text = index.read_text(encoding="utf-8")
+    text = text.replace('href="/static/dashboard.css"', 'href="dashboard.css"')
+    # У статичной копии нет сервера, который отвечает на /favicon.ico пустым ответом: значок — пустой data-URL.
+    text = text.replace('<link rel="stylesheet" href="dashboard.css">',
+                        '<link rel="icon" href="data:,">\n<link rel="stylesheet" href="dashboard.css">')
+    injection = '<script src="api.js"></script>\n<script src="dashboard.js"></script>' if api_js \
+        else '<script src="dashboard.js"></script>'
+    return text.replace('<script src="/static/dashboard.js"></script>', injection)
+
+
+def pictures(digits):
+    """Картинки MNIST t10k для заготовок: первая встреченная картинка каждой цифры.
+
+    Кнопка «пример» дашборда всегда даёт пятёрку (правило проекта), поэтому цифры берём из t10k сами — те же
+    байты 28×28, что страница отправила бы серверу.
+    """
+    from torchvision.datasets import MNIST
+
+    t10k = MNIST(root=str(ROOT / "data"), train=False, download=True)
+    images, labels = np.asarray(t10k.data, dtype=np.uint8), np.asarray(t10k.targets)
+    for digit in digits:
+        found = np.flatnonzero(labels == int(digit))
+        if not found.size:
+            raise SystemExit(f"в t10k нет цифры {digit}")
+        index = int(found[0])
+        yield digit, images[index], index
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Снять работающий дашборд в статичную папку.")
+    parser.add_argument("--server", default="http://127.0.0.1:8765", help="адрес работающего дашборда")
+    parser.add_argument("--digit", type=int, action="append", dest="digits",
+                        help="какие цифры t10k заготовить (можно повторить); по умолчанию все 0…9")
+    parser.add_argument("--out", type=Path, default=OUT, help="куда писать (по умолчанию prototype/static-dashboard/site)")
+    args = parser.parse_args()
+    digits = args.digits or list(range(10))
+    out: Path = args.out
+    data = out / "data"
+
+    if out.exists():
+        shutil.rmtree(out)
+    (data / "sights").mkdir(parents=True)
+    started = time.perf_counter()
+
+    print("модель…", end="", flush=True)
+    model = api(f"{args.server}/api/model")
+    (data / "model.json").write_text(json.dumps(model, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    print(f" {bytes_of(data / 'model.json'):.1f} МБ")
+
+    manifest = []
+    for digit, picture, mnist in pictures(digits):
+        key = base64.b64encode(picture.tobytes()).decode("ascii")
+        started_at = time.perf_counter()
+        sight = api(f"{args.server}/api/see", {"image": key, "final": True, "point": None})
+        if not sight.get("ok"):
+            raise SystemExit(f"путь рисунка не посчитан: {sight}")
+        file = f"sights/{mnist}.json"
+        (data / file).write_text(json.dumps(sight, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        manifest.append({"digit": int(digit), "mnist": int(mnist), "image": key, "file": file})
+        print(f"  цифра {digit}: t10k № {mnist}, ответ {bytes_of(data / file):.1f} МБ, "
+              f"{time.perf_counter() - started_at:.1f} с")
+
+    (data / "manifest.json").write_text(json.dumps({"items": manifest}, ensure_ascii=False, separators=(",", ":")),
+                                        encoding="utf-8")
+
+    for name in ("dashboard.css", "dashboard.js"):
+        shutil.copyfile(STATIC / name, out / name)
+    (out / "index.html").write_text(page(STATIC / "index.html", api_js=True), encoding="utf-8")
+    here = Path(__file__).resolve().parent
+    (out / "api.js").write_text((here / "api.js").read_text(encoding="utf-8"), encoding="utf-8")
+    (out / "worker.js").write_text((here / "engine" / "worker.js").read_text(encoding="utf-8"), encoding="utf-8")
+
+    # Код DAMP и движок: страница считает путь рисунка настоящим Python-кодом в Pyodide (py/).
+    shipped = []
+    for folder in (ROOT / "system" / "damp", ROOT / "client" / "damp_api"):
+        for path in sorted(folder.rglob("*.py")):
+            if "__pycache__" in path.parts:
+                continue
+            shipped.append(path.relative_to(ROOT).as_posix())
+    for path in shipped:
+        target = out / "py" / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / path, target)
+    (out / "py" / "client").mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(ROOT / "client" / "config.toml", out / "py" / "client" / "config.toml")
+    shutil.copyfile(here / "engine" / "browser_engine.py", out / "py" / "browser_engine.py")
+    shutil.copyfile(here / "engine" / "rerun_stub.py", out / "py" / "rerun.py")
+    # Воркер кладёт в файловую систему Python ровно этот список: код DAMP, свой config.toml и движок.
+    names = sorted(shipped + ["client/config.toml", "browser_engine.py", "rerun.py"])
+    (out / "py" / "files.json").write_text(json.dumps(names), encoding="utf-8")
+    # Снимок для браузера: без ссылок на torch (prepare_snapshot.py), arrays.npz — ссылкой на исходный файл.
+    sys.path.insert(0, str(here / "engine"))
+    sys.argv = ["prepare_snapshot", "--compressed"]
+    from prepare_snapshot import main as prepare_snapshot  # noqa: PLC0415 — рядом с прототипом
+    prepare_snapshot()
+    (out / "snapshot.txt").write_text("snapshot/", encoding="utf-8")
+    print(f"  код DAMP: {len(shipped)} файлов в py/, снимок — {ROOT / 'data' / 'dashboard' / 'trained-1553'}")
+
+    total = sum(bytes_of(path) for path in out.rglob("*") if path.is_file())
+    print(f"готово: {out} — {total:.1f} МБ копии (снимок не копируется), заготовок {len(manifest)}, "
+          f"{time.perf_counter() - started:.0f} с")
+    print(f"посмотреть: python -m http.server 8766 --directory {ROOT}  →  /prototype/static-dashboard/site/")
+
+
+def bytes_of(path: Path) -> float:
+    """Размер файла в мегабайтах."""
+    return path.stat().st_size / 1e6
+
+
+if __name__ == "__main__":
+    main()
