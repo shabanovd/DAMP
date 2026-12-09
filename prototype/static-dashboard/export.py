@@ -123,6 +123,13 @@ def main() -> None:
     here = Path(__file__).resolve().parent
     (out / "api.js").write_text((here / "api.js").read_text(encoding="utf-8"), encoding="utf-8")
     (out / "worker.js").write_text((here / "engine" / "worker.js").read_text(encoding="utf-8"), encoding="utf-8")
+    # Ядро сходства на WebAssembly (SIMD и запасное скалярное) — рядом со страницей.
+    (out / "kernel").mkdir(parents=True, exist_ok=True)
+    for name in ("kernel.js", "kernel-simd.wasm", "kernel.wasm"):
+        shutil.copyfile(here / "engine" / "kernel" / name, out / "kernel" / name)
+    for name in ("profile.html", "parity.html"):
+        if (here / "engine" / name).is_file():
+            shutil.copyfile(here / "engine" / name, out / name)
 
     # Код DAMP и движок: страница считает путь рисунка настоящим Python-кодом в Pyodide (py/).
     shipped = []

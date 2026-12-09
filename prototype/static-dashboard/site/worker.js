@@ -11,6 +11,7 @@
  */
 const PYODIDE_URL = "https://cdn.jsdelivr.net/pyodide/v0.28.0/full/";
 importScripts(PYODIDE_URL + "pyodide.js");
+importScripts("kernel/kernel.js");
 
 let pyodide = null;
 let engine = null;
@@ -60,6 +61,8 @@ async function boot(site) {
     progress(`снимок: ${name}…`);
     write("/w/data/snapshot/" + name, await fetchBytes(snapshotUrl + name, name));
   }
+  const kernel = await DampKernel.init(site);
+  progress(`ядро сходства: ${kernel.simd ? "SIMD" : "скалярное"} (${Math.round(kernel.bytes / 65536)} страниц памяти)`);
   progress("обученный цикл загружается…");
   pyodide.runPython(`
 import os, sys

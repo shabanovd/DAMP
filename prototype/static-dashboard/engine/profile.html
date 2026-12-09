@@ -1,0 +1,17 @@
+<!doctype html><meta charset="utf-8"><body><pre id="out">boot…</pre>
+<script>
+const out = document.getElementById("out");
+const worker = new Worker("worker.js");
+worker.onmessage = event => {
+  const m = event.data;
+  if (m.type === "progress") { out.textContent += "\n" + m.text; return; }
+  if (m.type === "ready") { run(); return; }
+  if (m.type === "failed") { out.textContent += "\nFAILED " + m.error; window.done = true; return; }
+  if (m.id) { out.textContent += "\n" + (m.ok ? "OK " + String(m.payload).slice(0, 120) : "ОШИБКА " + m.error); window.done = true; }
+};
+worker.postMessage({type: "boot", site: new URL("./", location.href).href});
+async function run() {
+  const manifest = await (await fetch("data/manifest.json")).json();
+  worker.postMessage({type: "profile", id: 1, image: manifest.items[1].image});
+}
+</script>

@@ -24,6 +24,25 @@ from damp.activation import level_detectors
 
 SIDE = 28
 
+# Ядро на WebAssembly SIMD (kernel.js) — только когда код выполняется в браузере (Pyodide). Вне браузера — None.
+def _js_kernel():  # noqa: ANN202
+    """Объект `DampKernel` из браузера либо None (обычный Python, тесты, сверка)."""
+    try:
+        import js  # type: ignore[import-not-found] — есть только в Pyodide
+    except ImportError:
+        return None
+    return getattr(js, "DampKernel", None)
+
+
+KERNEL = _js_kernel()
+
+
+def _to_js(array):  # noqa: ANN001, ANN202
+    """numpy-массив → JS-буфер (копия): мост Pyodide → JS для ядра."""
+    from pyodide.ffi import to_js  # type: ignore[import-not-found]
+
+    return to_js(np.ascontiguousarray(array), depth=1)
+
 # В браузере numpy новее/строже: np.packbits не принимает int64 (в 0.13.8 коды собираются целыми массивами).
 # Значения там 0/1, поэтому приведение к uint8 — те же байты.
 _packbits = np.packbits
@@ -50,6 +69,22 @@ np.repeat = _repeat_intp
 def packed(values, dtype: str) -> str:  # noqa: ANN001
     """Массив строкой base64 его байтов в типе dtype — как в server.py."""
     return base64.b64encode(np.ascontiguousarray(np.asarray(values), dtype=dtype).tobytes()).decode("ascii")
+
+
+def _u32(packed_rows: "np.ndarray") -> "np.ndarray":
+    """Коды (строки × байты) → слова uint32: байты дополнены нулями до кратности 4.
+
+    Раскладка под SIMD: в WebAssembly вектора — 128 бит, `i32x4.popcnt` считает четыре слова за инструкцию
+    (64-битного SIMD-попкорна в наборе нет). Байт столько же, сколько у uint64-вида.
+    """
+    packed_rows = np.ascontiguousarray(packed_rows, dtype=np.uint8)
+    rows, width = packed_rows.shape
+    words = -(-width // 4)
+    if words * 4 != width:
+        padded = np.zeros((rows, words * 4), dtype=np.uint8)
+        padded[:, :width] = packed_rows
+        packed_rows = padded
+    return packed_rows.view(np.uint32)
 
 
 def _words(packed_rows: "np.ndarray") -> "np.ndarray":
@@ -87,6 +122,7 @@ class NumpyDetection:
         local_energy_radius: float = 0.0,
         use_gpu: bool = False,  # noqa: ARG002 — совместимость с HierarchyDetection
         int8_codes: bool = False,  # noqa: ARG002
+        block_points: int = 128,
         name: str = "layout",
     ) -> None:
         if not detectors:
@@ -111,8 +147,21 @@ class NumpyDetection:
 
         packed_points = np.ascontiguousarray(table.packed)
         self._point_count = int(packed_points.shape[0])
-        self._points = _words(packed_points)
+        # Коды точек — словами uint32 (раскладка под SIMD) и счётчиком единиц, посчитанным один раз.
+        self._points32 = _u32(packed_points)
         self._ones = np.bitwise_count(packed_points).sum(axis=1).astype(np.float32)
+        self._block_points = int(block_points)
+        # Коды точек уровня — в память ядра (SIMD) один раз; не вышло — считаем numpy.
+        self._kernel = None
+        if KERNEL is not None:
+            try:
+                self._kernel = KERNEL
+                words = int(self._points32.shape[1])
+                self._kernel.setPoints(str(name), _to_js(self._points32.view(np.uint8).reshape(-1)),
+                                       int(self._point_count), words)
+            except Exception as error:  # noqa: BLE001 — ядро не должно ронять движок
+                print(f"ядро {name}: {error}", flush=True)
+                self._kernel = None
 
         energy = np.asarray(energies, dtype=np.float32)
         self._weights = np.where(energy >= float(energy_threshold), energy, 0.0).astype(np.float32)
@@ -163,16 +212,27 @@ class NumpyDetection:
             self._neighbours = csr_matrix((weight, (first, second)), shape=(len(cells), len(cells)))
 
     def _activation(self, packed_block: "np.ndarray") -> "np.ndarray":
-        """Пороговая активация точек (§6.1): строки — коды, столбцы — точки; float32, как у torch."""
+        """Пороговая активация точек (§6.1): строки — коды, столбцы — точки; float32, как у torch.
+
+        Порядок счёта: точками блоками, запросы — внутри блока. Тогда коды запросов (сотни килобайт) остаются
+        в кэше, а 50 МБ кодов точек читаются один раз на уровень, а не по разу на каждый запрос (было 65 × 50 МБ).
+        """
         block = np.ascontiguousarray(packed_block, dtype=np.uint8)
         rows = int(block.shape[0])
         if rows == 0:
             return np.zeros((0, self._point_count), dtype=np.float32)
         ones = np.bitwise_count(block).sum(axis=1).astype(np.float32)
-        words = _words(block)
-        common = np.empty((rows, self._point_count), dtype=np.uint32)
-        for i in range(rows):
-            common[i] = np.bitwise_count(words[i] & self._points).sum(axis=1)
+        queries = _u32(block)
+        if self._kernel is not None:
+            raw = self._kernel.similarity(str(self._name), _to_js(queries.view(np.uint8).reshape(-1)), int(rows))
+            common = np.frombuffer(bytes(raw.to_py()), dtype=np.uint32).reshape(rows, self._point_count)
+        else:
+            common = np.empty((rows, self._point_count), dtype=np.uint32)
+            step = max(1, int(self._block_points))
+            for start in range(0, self._point_count, step):
+                part = self._points32[start:start + step]
+                common[:, start:start + part.shape[0]] = np.bitwise_count(
+                    queries[:, None, :] & part[None, :, :]).sum(axis=2, dtype=np.uint32)
         common = common.astype(np.float32)
         if self._similarity == "cosine":
             denominator = np.sqrt(ones[:, None] * self._ones[None, :])
@@ -491,6 +551,15 @@ class Engine:
             setattr(owner, name, timed)
 
         wrap(system._digits, "sticks_of")  # noqa: SLF001
+        wrap(NumpyDetection, "_activation")
+        wrap(NumpyDetection, "_level")
+        wrap(NumpyDetection, "_local")
+        for owner, name in ((system._sticks.__class__, "encode"), (system.memory.__class__, "level"),
+                            (system.reader.__class__, "probabilities")):
+            wrap(owner, name)
+        from damp.cycle.step import CycleStep
+
+        wrap(CycleStep, "thin")
         wrap(system.primary, "embed_prepare")
         wrap(system.primary, "embed_finish")
         from damp.cycle.trained import TrainedLadder
@@ -498,8 +567,13 @@ class Engine:
         wrap(TrainedLadder, "_level_prepare")
         wrap(TrainedLadder, "_level_finish")
         started = time.perf_counter()
-        self.see(base64.b64decode(text))
-        return f"весь путь: {time.perf_counter() - started:.1f} с"
+        pixels = np.frombuffer(base64.b64decode(text), dtype=np.uint8).reshape(SIDE, SIDE)
+        sight = self.ladder.see(pixels)
+        path_seconds = time.perf_counter() - started
+        started = time.perf_counter()
+        json.dumps({"ok": True, **PageData.sight(sight, self.maps, self.lit)}, ensure_ascii=False, separators=(",", ":"))
+        packing = time.perf_counter() - started
+        return f"путь {path_seconds:.2f} с, упаковка ответа {packing:.2f} с"
 
     def point_base64(self, text: str, level: int, index: int) -> str:
         """`point` для страницы: рисунок строкой base64."""
