@@ -119,8 +119,23 @@ def main() -> None:
 
     for name in ("dashboard.css", "dashboard.js"):
         shutil.copyfile(STATIC / name, out / name)
-    (out / "index.html").write_text(page(STATIC / "index.html", api_js=True), encoding="utf-8")
     here = Path(__file__).resolve().parent
+    # Страница двуязычная: язык из ?lang= → localStorage → английский (engine/page.html, engine/i18n.js).
+    (out / "index.html").write_text((here / "engine" / "page.html").read_text(encoding="utf-8"), encoding="utf-8")
+    (out / "i18n.js").write_text((here / "engine" / "i18n.js").read_text(encoding="utf-8"), encoding="utf-8")
+    # Английская сборка дашборда: те же строки, переведённые по engine/i18n.json (русская остаётся как есть).
+    phrases = json.loads((here / "engine" / "i18n.json").read_text(encoding="utf-8"))
+    source = (STATIC / "dashboard.js").read_text(encoding="utf-8")
+    translated = source
+    missing = []
+    # Длинные строки — первыми: иначе короткая подстрока съест часть длинной.
+    for russian, english in sorted(phrases.items(), key=lambda pair: -len(pair[0])):
+        if russian not in translated:
+            missing.append(russian)
+        translated = translated.replace(russian, english)
+    (out / "dashboard.en.js").write_text(translated, encoding="utf-8")
+    if missing:
+        print(f"  английская сборка: не найдено строк — {len(missing)} (проверь i18n.json)")
     (out / "api.js").write_text((here / "api.js").read_text(encoding="utf-8"), encoding="utf-8")
     (out / "worker.js").write_text((here / "engine" / "worker.js").read_text(encoding="utf-8"), encoding="utf-8")
     # Ядро сходства на WebAssembly (SIMD и запасное скалярное) — рядом со страницей.

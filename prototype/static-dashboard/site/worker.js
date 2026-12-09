@@ -16,6 +16,8 @@ importScripts("kernel/kernel.js");
 let pyodide = null;
 let engine = null;
 let booting = null;
+let LANG = "en";
+const L = (ru, en) => (LANG === "ru" ? ru : en);
 
 function progress(text) {
   postMessage({type: "progress", text});
@@ -42,14 +44,14 @@ async function fetchBytes(url, what) {
 async function boot(site) {
   progress("Pyodide…");
   pyodide = await loadPyodide({indexURL: PYODIDE_URL});
-  progress("пакеты numpy, scipy, pillow…");
+  progress(L("пакеты numpy, scipy, pillow…", "packages numpy, scipy, pillow…"));
   await pyodide.loadPackage(["numpy", "scipy", "pillow"]);
 
   const files = await (await fetch(site + "py/files.json", {cache: "no-store"})).json();
   for (const name of files) {
     write("/w/py/" + name, await fetchBytes(site + "py/" + name, name));
   }
-  progress(`код DAMP: ${files.length} файлов`);
+  progress(L(`код DAMP: ${files.length} файлов`, `DAMP code: ${files.length} files`));
   const snapshot = (await (await fetch(site + "snapshot.txt", {cache: "no-store"})).text()).trim();
   const snapshotUrl = new URL(snapshot, new URL(site, location.href)).href;
   const snapshotFiles = ["snapshot.json", "graph.json"];
@@ -58,12 +60,13 @@ async function boot(site) {
   if (listed.ok) snapshotFiles.push("arrays.json", ...(await listed.json()).parts);
   else snapshotFiles.push("arrays.npz");
   for (const name of snapshotFiles) {
-    progress(`снимок: ${name}…`);
+    progress(L(`снимок: ${name}…`, `snapshot: ${name}…`));
     write("/w/data/snapshot/" + name, await fetchBytes(snapshotUrl + name, name));
   }
   const kernel = await DampKernel.init(site);
-  progress(`ядро сходства: ${kernel.simd ? "SIMD" : "скалярное"} (${Math.round(kernel.bytes / 65536)} страниц памяти)`);
-  progress("обученный цикл загружается…");
+  progress(L(`ядро сходства: ${kernel.simd ? "SIMD" : "скалярное"} (${Math.round(kernel.bytes / 65536)} страниц памяти)`,
+            `similarity kernel: ${kernel.simd ? "SIMD" : "scalar"} (${Math.round(kernel.bytes / 65536)} pages of memory)`));
+  progress(L("обученный цикл загружается…", "loading the trained cycle…"));
   pyodide.runPython(`
 import os, sys
 os.environ["RERUN"] = "off"
@@ -72,7 +75,7 @@ from browser_engine import Engine
 engine = Engine("/w/data/snapshot")
 `);
   engine = pyodide.globals.get("engine");
-  progress("готово");
+  progress(L("готово", "ready"));
 }
 
 async function answer(request) {
@@ -93,6 +96,7 @@ self.onmessage = async event => {
   const request = event.data;
   try {
     if (request.type === "boot") {
+      LANG = request.lang === "ru" ? "ru" : "en";
       booting = booting || boot(request.site);
       await booting;
       postMessage({type: "ready"});
@@ -100,7 +104,9 @@ self.onmessage = async event => {
     }
     const id = request.id;
     try {
-      postMessage({type: "progress", text: request.type === "see" ? "считаю путь рисунка…" : "ищу кусочки точки…"});
+      postMessage({type: "progress", text: request.type === "see"
+        ? L("считаю путь рисунка…", "computing the drawing path…")
+        : L("ищу кусочки точки…", "looking up the point pieces…")});
       const payload = await answer(request);
       postMessage({id, ok: true, payload});
     } catch (error) {

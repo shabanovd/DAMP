@@ -61,10 +61,11 @@ def main() -> None:
 
             started = time.perf_counter()
             while time.perf_counter() - started < BOOT_SECONDS:
-                if "считает в браузере" in page.locator("#staticNote").inner_text():
+                note = page.locator("#staticNote").inner_text()
+                if "считает в браузере" in note or "computed in the browser" in note:
                     break
-                if "не поднялся" in page.locator("#staticNote").inner_text():
-                    problems.append("движок не поднялся: " + page.locator("#staticNote").inner_text()[:300])
+                if "не поднялся" in note or "engine failed" in note:
+                    problems.append("движок не поднялся: " + note[:300])
                     break
                 page.wait_for_timeout(2000)
             else:

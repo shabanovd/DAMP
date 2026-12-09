@@ -88,6 +88,31 @@ t10k двумя путями: torch (`ladder.see`) и движок (numpy-акт
 числа уровней отличаются на доли процента — это разный порядок сложения float32 в wasm и в torch, пороги
 детекторов ловят это на границе. Класс от этого не меняется.
 
+## Публикация: media.daiylabs.com
+
+Демо выложено на медиа-хостинг (Hetzner Storage Box, nginx, только чтение):
+
+- **https://media.daiylabs.com/playground/vision-mnist/** — английская версия по умолчанию;
+- `…/vision-mnist/?lang=ru` — русская (переключатель **RU | EN** в шапке запоминает выбор).
+
+Выкладка — `rsync` на хост из `docs/media-share.md` (репозиторий сайта):
+
+```bash
+rsync -rtv --no-owner --no-group --chmod=Du=rwx,Dgo=rx,Fu=rw,Fgo=r \
+  prototype/static-dashboard/site/ root@5.222.11.226:/data/media/playground/vision-mnist/
+```
+
+Карточку на `daiylabs.com` не добавляли — ссылка прямая. Счётчик — Umami сайта (`stats.daiylabs.com`,
+`data-domains="daiylabs.com,media.daiylabs.com"`). Первая загрузка по сети — около 40 с (235 МБ снимка и модели),
+счёт рисунка — 2–3 с.
+
+## Двуязычность
+
+- выбор языка — в `<head>` страницы: `?lang=` → `localStorage` → **английский**;
+- тексты страницы — в `data-en` атрибутах (`engine/page.html`), тексты дашборда — две сборки:
+  `dashboard.js` (русская) и `dashboard.en.js` (её делает `export.py` по `engine/i18n.json`);
+- переключатель **RU | EN** в шапке — ссылка `?lang=…`, язык запоминается.
+
 ## Что осталось для GitHub Pages
 
 Сайт уже укладывается в лимиты: файлы < 100 МБ, всего 235 МБ. Дальше — облегчить загрузку:

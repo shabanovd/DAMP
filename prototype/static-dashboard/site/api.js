@@ -8,6 +8,8 @@
  * Пока движок поднимается (Pyodide + снимок), в шапке видно, на каком он шаге.
  */
 (() => {
+  const EN = window.DAMP_LANG === "en";
+  const L = (ru, en) => (EN ? en : ru);
   const original = window.fetch.bind(window);
   const DATA = new URL("data/", location.href);
   const SITE = new URL("./", location.href);
@@ -42,21 +44,21 @@
   const worker = new Worker("worker.js");
   const waiting = new Map();
   let ready = false, failed = "", note = null, sequence = 0;
-  const progress = text => { if (note) note.textContent = `статичная копия: ${text}`; };
+  const progress = text => { if (note) note.textContent = L(`статичная копия: ${text}`, `static copy: ${text}`); };
 
   worker.onmessage = event => {
     const message = event.data;
     if (window.DAMP_DEBUG) console.log("worker:", JSON.stringify(message).slice(0, 4000));
     if (message.type === "progress") { progress(message.text); return; }
-    if (message.type === "ready") { ready = true; progress("считает в браузере"); return; }
-    if (message.type === "failed") { failed = message.error; progress(`движок не поднялся: ${message.error}`); return; }
+    if (message.type === "ready") { ready = true; progress(L("считает в браузере", "computed in the browser")); return; }
+    if (message.type === "failed") { failed = message.error; progress(L(`движок не поднялся: ${message.error}`, `engine failed: ${message.error}`)); return; }
     const pending = waiting.get(message.id);
     if (!pending) return;
     waiting.delete(message.id);
     if (message.ok) pending.resolve(message.payload);
     else pending.reject(new Error(message.error));
   };
-  worker.postMessage({type: "boot", site: SITE.href});
+  worker.postMessage({type: "boot", site: SITE.href, lang: window.DAMP_LANG || "en"});
 
   function ask(message) {
     if (failed) return Promise.reject(new Error(failed));
@@ -105,7 +107,7 @@
       return body.point ? {...bakedAnswer, point: pointPieces(bakedAnswer, body.point[0], body.point[1])} : bakedAnswer;
     }
     if (!body.final) return last || await blankAnswer();
-    if (!ready) throw new Error("движок ещё поднимается");
+    if (!ready) throw new Error(L("движок ещё поднимается", "the engine is still starting"));
     const payload = await ask({type: "see", image: body.image, point: body.point || null});
     last = JSON.parse(payload);
     return last;
@@ -134,7 +136,7 @@
       }
     } catch (error) {
       console.error("damp:", error && error.stack || error);
-      progress(`ошибка: ${String(error.message || error).slice(0, 300)}`);
+      progress(L(`ошибка: ${String(error.message || error).slice(0, 300)}`, `error: ${String(error.message || error).slice(0, 300)}`));
       return reply({ok: false, error: String(error.message || error)});
     }
     return reply({ok: false, error: `нет ответа на ${path}`});
@@ -146,7 +148,7 @@
     note = document.createElement("span");
     note.className = "muted";
     note.id = "staticNote";
-    note.textContent = "статичная копия: движок поднимается…";
+    note.textContent = L("статичная копия: движок поднимается…", "static copy: engine starting…");
     header.insertBefore(note, header.querySelector(".grow"));
   });
 })();
