@@ -9,3 +9,17 @@ body, body.pinned { --trace: 0 !important; }
 
 /* Шапка: только заголовок и переключатель языка; строка цикла и легенда скрыты. */
 #status[hidden], #legend[hidden] { display: none !important; }
+
+/* Панели уровней: Level 3 убран, оставшиеся четыре — сеткой 2×2 (колонки задаёт demo.js). */
+#levels { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; overflow-y: auto; }
+
+/* Панель уровня в сетке 2×2: картинка кусочков слева (узкая), карта справа — иначе при широкой панели
+   карта упирается в высоту и становится крошечной. */
+.level {
+  grid-template-columns: minmax(0, 30%) minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.level .head { grid-column: 1 / -1; grid-row: 1; }
+.level .top { grid-column: 1; grid-row: 2; min-height: 0; display: block; }
+.level .top .stats { display: none; }
+.level .mapwrap { grid-column: 2; grid-row: 2; min-height: 0; }

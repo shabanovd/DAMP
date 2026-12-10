@@ -60,7 +60,16 @@ def main() -> None:
             print(f"экран подготовки: {time.perf_counter() - boot_started:.0f} с")
             cards = page.locator("#levels article").count()
             if cards != 5:
-                problems.append(f"карточек {cards}, ждали 5")
+                problems.append(f"карточек {cards}, ждали 5 (одна скрыта)")
+            visible = page.evaluate("[...document.querySelectorAll('#levels > article')].filter(c => c.style.display !== 'none').length")
+            badges = page.evaluate("[...document.querySelectorAll('#levels > article')]"
+                                   ".filter(c => c.style.display !== 'none')"
+                                   ".map(c => c.querySelector('.badge').textContent.trim())")
+            print(f"панели уровней: {visible}, номера {badges}")
+            if visible != 4:
+                problems.append(f"видимых панелей {visible}, ждали 4")
+            if badges != ["1", "2", "3", "4"]:
+                problems.append(f"номера панелей {badges}, ждали 1…4")
 
 
             page.click("#example")
