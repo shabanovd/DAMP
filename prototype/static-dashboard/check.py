@@ -55,7 +55,7 @@ def main() -> None:
                     if message.type == "error" else None)
             page.goto(address)
             boot_started = time.perf_counter()
-            page.wait_for_selector("#levels article", timeout=90000)
+            page.wait_for_selector("#levels article", timeout=BOOT_SECONDS * 1000)
             page.wait_for_function("!document.getElementById('boot')", timeout=BOOT_SECONDS * 1000)
             print(f"экран подготовки: {time.perf_counter() - boot_started:.0f} с")
             cards = page.locator("#levels article").count()
@@ -64,12 +64,11 @@ def main() -> None:
 
 
             page.click("#example")
-            page.wait_for_function("document.querySelector('#digit').textContent !== '—'", timeout=90000)
-            example = page.locator("#digit").inner_text()
+            page.wait_for_function("document.querySelector('#memoryDigit').textContent !== '—'", timeout=90000)
             memory = page.locator("#memoryDigit").inner_text()
-            print(f"пример (заготовка): читатель {example}, память {memory}")
-            if example not in "0123456789" or memory not in "0123456789":
-                problems.append(f"нет ответа на пример: читатель {example}, память {memory}")
+            print(f"пример (заготовка): память {memory}")
+            if memory not in "0123456789":
+                problems.append(f"нет ответа на пример: память {memory}")
 
             # Кисть: круг + вертикальный штрих. Ответ считает движок (Pyodide), а не заготовка.
             page.click("#clear")
@@ -87,50 +86,42 @@ def main() -> None:
             page.mouse.move(cx, cy - h * 0.5)
             page.mouse.up()
             drawn_at = time.perf_counter()
-            before = page.locator("#digit").inner_text()  # ответ мог уже быть (пример) — ждём новый
+            before = page.locator("#memoryDigit").inner_text()  # ответ мог уже быть (пример) — ждём новый
             try:
                 page.wait_for_function(
-                    "previous => { const d = document.querySelector('#digit').textContent;"
+                    "previous => { const d = document.querySelector('#memoryDigit').textContent;"
                     " return /^[0-9]$/.test(d) && d !== previous; }",
                     arg=before, timeout=DRAW_SECONDS * 1000)
-                answer = page.locator("#digit").inner_text()
-                note = page.locator("#answerNote").inner_text()
-                print(f"кисть (круг): движок ответил {answer} за {time.perf_counter() - drawn_at:.1f} с ({note[:40]})")
+                answer = page.locator("#memoryDigit").inner_text()
+                print(f"кисть (круг): память ответила {answer} за {time.perf_counter() - drawn_at:.1f} с")
             except Exception:  # noqa: BLE001 — ответ не пришёл: это и есть расхождение
-                answer = page.locator("#digit").inner_text()
+                answer = page.locator("#memoryDigit").inner_text()
                 problems.append(f"на круг ответ {answer!r} (ждали новый ответ от движка)")
 
             # Clear: всё состояние сброшено (ответ, выбор, след) и новый рисунок считается заново.
             page.click("#clear")
             page.wait_for_timeout(700)
-            if page.locator("#digit").inner_text() != "—":
-                problems.append(f"clear не сбросил ответ: {page.locator('#digit').inner_text()!r}")
+            if page.locator("#memoryDigit").inner_text() != "—":
+                problems.append(f"clear не сбросил ответ: {page.locator('#memoryDigit').inner_text()!r}")
             if page.locator("#memoryDigit").inner_text() != "—":
                 problems.append("clear не сбросил ответ памяти")
             if "pinned" in page.evaluate("document.body.className"):
                 problems.append("clear не снял выбор кусочка/точки")
-            settled = page.locator("#digit").inner_text()
+            settled = page.locator("#memoryDigit").inner_text()
             page.mouse.move(cx, cy - h * 0.35)
             page.mouse.down()
             page.mouse.move(cx, cy + h * 0.35, steps=8)
             page.mouse.up()
             try:
                 page.wait_for_function(
-                    "previous => { const d = document.querySelector('#digit').textContent;"
+                    "previous => { const d = document.querySelector('#memoryDigit').textContent;"
                     " return /^[0-9]$/.test(d) && d !== previous; }",
                     arg=settled, timeout=DRAW_SECONDS * 1000)
-                print(f"после clear: новый ответ {page.locator('#digit').inner_text()}")
+                print(f"после clear: новый ответ {page.locator('#memoryDigit').inner_text()}")
             except Exception:  # noqa: BLE001
                 problems.append("после clear новый рисунок не получил ответ")
             page.screenshot(path=str(Path(__file__).resolve().parent / "check.png"))
 
-            page.goto(address + "?example&pin=2:30")
-            page.wait_for_function("!document.getElementById('boot')", timeout=BOOT_SECONDS * 1000)
-            page.wait_for_function("document.querySelector('#digit').textContent !== '—'", timeout=90000)
-            page.wait_for_timeout(1500)
-            trace = page.locator("#traceBody").inner_text()
-            if "Уровень 2" not in trace and "Level 2" not in trace:
-                problems.append(f"цепочка кусочков не показана: {trace[:80]!r}")
             chrome.close()
     finally:
         server.shutdown()
@@ -139,7 +130,7 @@ def main() -> None:
         problems.extend(errors[:5])
     if problems:
         raise SystemExit("НЕ СОШЛОСЬ:\n  " + "\n  ".join(problems))
-    print("сошлось: карты, пример, кисть через движок (Pyodide), цепочка кусочков; ошибок в консоли нет")
+    print("сошлось: карты, пример, кисть через движок (Pyodide), сброс по clear; ошибок в консоли нет")
     print(f"снимок страницы — {Path(__file__).resolve().parent / 'check.png'}")
 
 

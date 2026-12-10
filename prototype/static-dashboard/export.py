@@ -28,6 +28,7 @@ import base64
 import json
 import shutil
 import sys
+import tempfile
 import time
 import urllib.request
 from pathlib import Path
@@ -86,11 +87,17 @@ def main() -> None:
     parser.add_argument("--digit", type=int, action="append", dest="digits",
                         help="какие цифры t10k заготовить (можно повторить); по умолчанию все 0…9")
     parser.add_argument("--out", type=Path, default=OUT, help="куда писать (по умолчанию prototype/static-dashboard/site)")
+    parser.add_argument("--reuse-sights", action="store_true",
+                        help="не считать заготовки заново: взять из прошлой сборки (быстро)")
     args = parser.parse_args()
     digits = args.digits or list(range(10))
     out: Path = args.out
     data = out / "data"
 
+    reused = None
+    if args.reuse_sights and (out / "data" / "manifest.json").is_file():
+        reused = Path(tempfile.mkdtemp()) / "data"
+        shutil.copytree(out / "data", reused)
     if out.exists():
         shutil.rmtree(out)
     (data / "sights").mkdir(parents=True)
@@ -102,7 +109,11 @@ def main() -> None:
     print(f" {bytes_of(data / 'model.json'):.1f} МБ")
 
     manifest = []
-    for digit, picture, mnist in pictures(digits):
+    if reused is not None:
+        shutil.copytree(reused, data, dirs_exist_ok=True)
+        manifest = json.loads((data / "manifest.json").read_text(encoding="utf-8"))["items"]
+        print(f"  заготовки: взяты из прошлой сборки ({len(manifest)})")
+    for digit, picture, mnist in ([] if reused is not None else pictures(digits)):
         key = base64.b64encode(picture.tobytes()).decode("ascii")
         started_at = time.perf_counter()
         sight = api(f"{args.server}/api/see", {"image": key, "final": True, "point": None})
