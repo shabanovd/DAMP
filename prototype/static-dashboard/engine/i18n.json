@@ -79,5 +79,6 @@
   "цикл: ${m.originals} цифр MNIST${views} · уровней ${levels} · ": "cycle: ${m.originals} MNIST digits${views} · levels ${levels} · ",
   "штрихов ${V.sticks} · точек ${V.litPoints} · кластеров ${V.ranked.length}": "strokes ${V.sticks} · points ${V.litPoints} · clusters ${V.ranked.length}",
   "энергия Ê = ${M.energies[i].toFixed(2)}<br>": "energy Ê = ${M.energies[i].toFixed(2)}<br>",
-  "<div class=\"cl\"><i style=\"border-color:${LAYER[M.layer[d] % LAYER.length]}\"></i>слой ${M.layer[d]} · кусочков <b>${V.detCount[d]}</b> · «${c.digit}» ${(100 * c.share).toFixed(0)} %</div>": "<div class=\"cl\"><i style=\"border-color:${LAYER[M.layer[d] % LAYER.length]}\"></i>layer ${M.layer[d]} · pieces <b>${V.detCount[d]}</b> · “${c.digit}” ${(100 * c.share).toFixed(0)} %</div>"
+  "<div class=\"cl\"><i style=\"border-color:${LAYER[M.layer[d] % LAYER.length]}\"></i>слой ${M.layer[d]} · кусочков <b>${V.detCount[d]}</b> · «${c.digit}» ${(100 * c.share).toFixed(0)} %</div>": "<div class=\"cl\"><i style=\"border-color:${LAYER[M.layer[d] % LAYER.length]}\"></i>layer ${M.layer[d]} · pieces <b>${V.detCount[d]}</b> · “${c.digit}” ${(100 * c.share).toFixed(0)} %</div>",
+  "считаю…": "computing…"
 }

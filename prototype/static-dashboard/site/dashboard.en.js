@@ -1339,7 +1339,9 @@ function renderAnswer() {
   const p = sight ? sight.probabilities : new Array(10).fill(0), best = sight ? sight.digit : -1;
   $("digit").textContent = best >= 0 ? String(best) : "—";
   bars.innerHTML = p.map((value, digit) => `<span class="${digit === best ? "top" : ""}">${digit}</span><div class="bar"><span style="width:${(100 * value).toFixed(1)}%"></span></div><span>${(100 * value).toFixed(1)} %</span>`).join("");
-  $("answerNote").textContent = sight ? (best >= 0 ? `answer in ${Math.round(sight.ms)} ms; ${sight.sticks.count} strokes` : "no detector fired — no answer") : "";
+  $("answerNote").textContent = sight
+    ? (best >= 0 ? `answer in ${Math.round(sight.ms)} ms; ${sight.sticks.count} strokes` : "no detector fired — no answer")
+    : (S.image ? "computing…" : "");
 }
 
 function renderTrace() {

@@ -143,7 +143,7 @@
 
   // Последний посчитанный путь: промежуточные кадры кисти не считаем — в браузере один рисунок идёт секунды,
   // а кадров за штрих десятки. Кадр получает прошлый ответ, счёт — по окончании штриха (final).
-  let last = null, empty = null;
+  let last = null, lastImage = null, empty = null;  // прошлый ответ помнится вместе со своим рисунком
 
   async function blankAnswer() {
     if (!empty) empty = JSON.parse(await ask({type: "see", image: btoa("\u0000".repeat(784)), point: null}));
@@ -154,12 +154,18 @@
     const bakedAnswer = await baked(body.image);
     if (bakedAnswer) {
       last = bakedAnswer;
+      lastImage = body.image;
       return body.point ? {...bakedAnswer, point: pointPieces(bakedAnswer, body.point[0], body.point[1])} : bakedAnswer;
     }
-    if (!body.final) return last || await blankAnswer();
+    if (!body.final) {
+      // Тот же рисунок — прошлый ответ (кадры одного штриха). Другой рисунок — пусто, а не чужой счёт.
+      if (last && body.image === lastImage) return last;
+      return await blankAnswer();
+    }
     if (!ready) throw new Error(L("движок ещё поднимается", "the engine is still starting"));
     const payload = await ask({type: "see", image: body.image, point: body.point || null});
     last = JSON.parse(payload);
+    lastImage = body.image;
     return last;
   }
 
