@@ -25,7 +25,8 @@
   });
 
   const script = document.createElement("script");
-  script.src = lang === "en" ? "dashboard.en.js" : "dashboard.js";
+  const build = window.DAMP_BUILD ? `?v=${window.DAMP_BUILD}` : "";  // новая сборка — новый адрес, без старого кеша
+  script.src = `${lang === "en" ? "dashboard.en.js" : "dashboard.js"}${build}`;
   script.async = false;
   document.body.appendChild(script);
 })();

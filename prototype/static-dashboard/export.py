@@ -121,7 +121,10 @@ def main() -> None:
         shutil.copyfile(STATIC / name, out / name)
     here = Path(__file__).resolve().parent
     # Страница двуязычная: язык из ?lang= → localStorage → английский (engine/page.html, engine/i18n.js).
-    (out / "index.html").write_text((here / "engine" / "page.html").read_text(encoding="utf-8"), encoding="utf-8")
+    # {{BUILD}} — метка сборки в адресах скриптов и стилей: после перезаливки браузер берёт новые файлы, а не кеш.
+    build = time.strftime("%Y%m%d%H%M%S")
+    page_text = (here / "engine" / "page.html").read_text(encoding="utf-8").replace("{{BUILD}}", build)
+    (out / "index.html").write_text(page_text, encoding="utf-8")
     (out / "i18n.js").write_text((here / "engine" / "i18n.js").read_text(encoding="utf-8"), encoding="utf-8")
     # Экран подготовки движка: разметка в page.html, стили и скрипт — из engine/.
     for name in ("boot.css", "boot.js", "demo.css"):

@@ -11,7 +11,8 @@
  */
 const PYODIDE_URL = "https://cdn.jsdelivr.net/pyodide/v0.28.0/full/";
 importScripts(PYODIDE_URL + "pyodide.js");
-importScripts("kernel/kernel.js");
+const BUILD = new URL(self.location.href).searchParams.get("v") || "0";
+importScripts(`kernel/kernel.js?v=${BUILD}`);
 
 let pyodide = null;
 let engine = null;

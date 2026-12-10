@@ -72,7 +72,8 @@
   });
 
   // ---------------------------------------------------------------- рабочий процесс: путь рисунка
-  const worker = new Worker("worker.js");
+  const build = window.DAMP_BUILD ? `?v=${window.DAMP_BUILD}` : "";
+  const worker = new Worker(`worker.js${build}`);
   const waiting = new Map();
   let ready = false, failed = "", note = null, sequence = 0;
   const progress = text => { if (note) note.textContent = L(`статичная копия: ${text}`, `static copy: ${text}`); };
