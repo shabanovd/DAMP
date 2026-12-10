@@ -76,6 +76,12 @@
   const waiting = new Map();
   let ready = false, failed = "", note = null, sequence = 0;
   const progress = text => { if (note) note.textContent = L(`статичная копия: ${text}`, `static copy: ${text}`); };
+  // Сообщения об ошибках — в карточку ответа (шапки со строкой состояния в статичной копии нет).
+  function showError(text) {
+    const target = document.getElementById("answerNote");
+    if (target) target.textContent = text;
+    console.error("damp:", text);
+  }
 
   worker.onmessage = event => {
     const message = event.data;
@@ -92,7 +98,7 @@
     if (message.type === "failed") {
       failed = message.error;
       if (boot) boot.fail(message.error);
-      progress(L(`движок не поднялся: ${message.error}`, `engine failed: ${message.error}`));
+      showError(L(`движок не поднялся: ${message.error}`, `engine failed: ${message.error}`));
       return;
     }
     const pending = waiting.get(message.id);
@@ -178,20 +184,11 @@
         return reply({ok: true, ...JSON.parse(payload)});
       }
     } catch (error) {
-      console.error("damp:", error && error.stack || error);
-      progress(L(`ошибка: ${String(error.message || error).slice(0, 300)}`, `error: ${String(error.message || error).slice(0, 300)}`));
+      showError(L(`ошибка: ${String(error.message || error).slice(0, 300)}`, `error: ${String(error.message || error).slice(0, 300)}`));
       return reply({ok: false, error: String(error.message || error)});
     }
     return reply({ok: false, error: `нет ответа на ${path}`});
   };
 
-  addEventListener("DOMContentLoaded", () => {
-    const header = document.querySelector("header");
-    if (!header) return;
-    note = document.createElement("span");
-    note.className = "muted";
-    note.id = "staticNote";
-    note.textContent = L("статичная копия: движок поднимается…", "static copy: engine starting…");
-    header.insertBefore(note, header.querySelector(".grow"));
-  });
+
 })();

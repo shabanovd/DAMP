@@ -124,7 +124,7 @@ def main() -> None:
     (out / "index.html").write_text((here / "engine" / "page.html").read_text(encoding="utf-8"), encoding="utf-8")
     (out / "i18n.js").write_text((here / "engine" / "i18n.js").read_text(encoding="utf-8"), encoding="utf-8")
     # Экран подготовки движка: разметка в page.html, стили и скрипт — из engine/.
-    for name in ("boot.css", "boot.js"):
+    for name in ("boot.css", "boot.js", "demo.css"):
         shutil.copyfile(here / "engine" / name, out / name)
     # Английская сборка дашборда: те же строки, переведённые по engine/i18n.json (русская остаётся как есть).
     phrases = json.loads((here / "engine" / "i18n.json").read_text(encoding="utf-8"))

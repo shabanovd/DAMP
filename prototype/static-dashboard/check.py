@@ -100,13 +100,37 @@ def main() -> None:
                 answer = page.locator("#digit").inner_text()
                 problems.append(f"на круг ответ {answer!r} (ждали новый ответ от движка)")
 
+            # Clear: всё состояние сброшено (ответ, выбор, след) и новый рисунок считается заново.
+            page.click("#clear")
+            page.wait_for_timeout(700)
+            if page.locator("#digit").inner_text() != "—":
+                problems.append(f"clear не сбросил ответ: {page.locator('#digit').inner_text()!r}")
+            if page.locator("#memoryDigit").inner_text() != "—":
+                problems.append("clear не сбросил ответ памяти")
+            if "pinned" in page.evaluate("document.body.className"):
+                problems.append("clear не снял выбор кусочка/точки")
+            settled = page.locator("#digit").inner_text()
+            page.mouse.move(cx, cy - h * 0.35)
+            page.mouse.down()
+            page.mouse.move(cx, cy + h * 0.35, steps=8)
+            page.mouse.up()
+            try:
+                page.wait_for_function(
+                    "previous => { const d = document.querySelector('#digit').textContent;"
+                    " return /^[0-9]$/.test(d) && d !== previous; }",
+                    arg=settled, timeout=DRAW_SECONDS * 1000)
+                print(f"после clear: новый ответ {page.locator('#digit').inner_text()}")
+            except Exception:  # noqa: BLE001
+                problems.append("после clear новый рисунок не получил ответ")
+            page.screenshot(path=str(Path(__file__).resolve().parent / "check.png"))
+
             page.goto(address + "?example&pin=2:30")
+            page.wait_for_function("!document.getElementById('boot')", timeout=BOOT_SECONDS * 1000)
             page.wait_for_function("document.querySelector('#digit').textContent !== '—'", timeout=90000)
             page.wait_for_timeout(1500)
             trace = page.locator("#traceBody").inner_text()
             if "Уровень 2" not in trace and "Level 2" not in trace:
                 problems.append(f"цепочка кусочков не показана: {trace[:80]!r}")
-            page.screenshot(path=str(Path(__file__).resolve().parent / "check.png"))
             chrome.close()
     finally:
         server.shutdown()

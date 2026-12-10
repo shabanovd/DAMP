@@ -8,6 +8,7 @@
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="dashboard.css">
 <link rel="stylesheet" href="boot.css">
+<link rel="stylesheet" href="demo.css">
 <script>
   // Язык: ?lang= → localStorage → английский. Ставится до скриптов страницы.
   (() => {
@@ -36,10 +37,10 @@
 </div>
 <header>
   <h1>DAMP <span data-en="live dashboard">живой дашборд</span></h1>
-  <span id="status" class="muted" data-en="loading the trained cycle…">загружаю обученный цикл…</span>
   <span class="grow"></span>
   <a id="lang" class="muted" href="?lang=ru" title="Switch language">RU</a>
-  <span id="legend"></span>
+  <span id="status" hidden></span>
+  <span id="legend" hidden></span>
 </header>
 <main>
   <aside id="left">

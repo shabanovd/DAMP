@@ -422,7 +422,15 @@ for (const type of ["pointerup", "pointercancel"]) pad.addEventListener(type, ()
   if (DRAW.stroke) { DRAW.stroke = null; changed(true); }
 });
 $("clear").addEventListener("click", () => {
-  DRAW.strokes = []; DRAW.stroke = null; DRAW.shift = [0, 0]; S.example = null; S.pin = null; $("padNote").textContent = ""; showShift(); changed(true);
+  // Сброс всего состояния: ответы на прежние рисунки отбрасываются, карты, ответ и след гаснут сразу — без запроса.
+  S.sequence += 1; S.applied = S.sequence; S.dirty = false; S.final = false; S.inflight = 0;
+  clearTimeout(S.pumpTimer); S.pumpTimer = null;
+  DRAW.strokes = []; DRAW.stroke = null; DRAW.shift = [0, 0]; DRAW.move = null;
+  S.example = null; S.sight = null; S.image = null; S.pin = null; S.pinnedCache = null;
+  S.sprites = null; S.previous = []; S.updates = []; S.wishPin = null; S.flashAt = 0;
+  $("padNote").textContent = "";
+  document.body.classList.remove("pinned");
+  showShift(); drawPad(); render();
 });
 $("undo").addEventListener("click", () => { DRAW.strokes.pop(); DRAW.stroke = null; changed(true); });
 $("centre").addEventListener("change", () => { showShift(); changed(true); });
