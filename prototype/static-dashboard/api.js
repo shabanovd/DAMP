@@ -27,8 +27,39 @@
     return btoa(text);
   }
 
+  const boot = window.DampBoot || null;  // экран подготовки (boot.js): этапы и полоса прогресса
+  let modelReady = false, engineReady = false;
+  const maybeDone = () => { if (modelReady && engineReady && boot) boot.done(); };
+
+  /** Модель карт (39 МБ) — потоком: байты идут в экран подготовки, страница не держит полную копию. */
+  async function loadModel() {
+    const response = await original(new URL("model.json", DATA), {cache: "no-store"});
+    if (!response.ok) throw new Error(`model.json: HTTP ${response.status}`);
+    const total = Number(response.headers.get("Content-Length") || 0);
+    if (boot) boot.set("model", "run", 0, total);
+    const reader = response.body.getReader();
+    const chunks = [];
+    let bytes = 0;
+    for (;;) {
+      const {done, value} = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      bytes += value.length;
+      if (boot) boot.set("model", "run", bytes, total);
+    }
+    if (boot) boot.set("model", "done", bytes, total);
+    modelReady = true;
+    maybeDone();
+    const text = new TextDecoder().decode(await new Blob(chunks).arrayBuffer());
+    return JSON.parse(text);
+  }
+
   async function json(name) {
     if (!cache.has(name)) {
+      if (name === "model.json") {
+        cache.set(name, loadModel());
+        return cache.get(name);
+      }
       const response = await original(new URL(name, DATA));
       if (!response.ok) throw new Error(`${name}: HTTP ${response.status}`);
       cache.set(name, response.json());
@@ -50,8 +81,20 @@
     const message = event.data;
     if (window.DAMP_DEBUG) console.log("worker:", JSON.stringify(message).slice(0, 4000));
     if (message.type === "progress") { progress(message.text); return; }
-    if (message.type === "ready") { ready = true; progress(L("считает в браузере", "computed in the browser")); return; }
-    if (message.type === "failed") { failed = message.error; progress(L(`движок не поднялся: ${message.error}`, `engine failed: ${message.error}`)); return; }
+    if (message.type === "stage") { if (boot) boot.set(message.id, message.state, message.bytes, message.total); return; }
+    if (message.type === "ready") {
+      ready = true;
+      engineReady = true;
+      maybeDone();
+      progress(L("считает в браузере", "computed in the browser"));
+      return;
+    }
+    if (message.type === "failed") {
+      failed = message.error;
+      if (boot) boot.fail(message.error);
+      progress(L(`движок не поднялся: ${message.error}`, `engine failed: ${message.error}`));
+      return;
+    }
     const pending = waiting.get(message.id);
     if (!pending) return;
     waiting.delete(message.id);

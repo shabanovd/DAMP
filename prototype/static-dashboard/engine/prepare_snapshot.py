@@ -90,7 +90,11 @@ def main() -> None:
     writer = np.savez_compressed if args.compressed else np.savez
     for part in parts:
         writer(target / part["name"], **{name: values[name] for name in part["names"]})
-    (target / "arrays.json").write_text(json.dumps({"parts": [part["name"] for part in parts]}), encoding="utf-8")
+    # Имя и размер каждой части: по ним страница рисует полосу прогресса, не дожидаясь заголовков.
+    (target / "arrays.json").write_text(
+        json.dumps({"parts": [{"name": part["name"], "bytes": (target / part["name"]).stat().st_size} for part in parts]}),
+        encoding="utf-8",
+    )
     (target / "graph.json").write_text(json.dumps(cleaned, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     (target / "snapshot.json").write_bytes((source / "snapshot.json").read_bytes())
 

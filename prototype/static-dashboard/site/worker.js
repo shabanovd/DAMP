@@ -23,7 +23,11 @@ function progress(text) {
   postMessage({type: "progress", text});
 }
 
-function write(path, data) {
+function stage(id, state, bytes, total) {
+  postMessage({type: "stage", id, state, bytes, total});
+}
+
+function ensureDir(path) {
   const parts = path.split("/");
   parts.pop();
   let folder = "";
@@ -32,6 +36,10 @@ function write(path, data) {
     folder += "/" + part;
     try { pyodide.FS.mkdir(folder); } catch (error) { /* уже есть */ }
   }
+}
+
+function write(path, data) {
+  ensureDir(path);
   pyodide.FS.writeFile(path, data);
 }
 
@@ -41,31 +49,97 @@ async function fetchBytes(url, what) {
   return new Uint8Array(await response.arrayBuffer());
 }
 
+/** Скачать файл в файловую систему Python потоком: байты идут в FS кусками, без целой копии в памяти JS. */
+async function fetchToFs(url, path, what, onBytes) {
+  const response = await fetch(url, {cache: "no-store"});
+  if (!response.ok) throw new Error(`${what}: HTTP ${response.status} (${url})`);
+  const length = Number(response.headers.get("Content-Length") || 0);
+  ensureDir(path);
+  const fd = pyodide.FS.open(path, "w");
+  let offset = 0;
+  try {
+    if (response.body && response.body.getReader) {
+      const reader = response.body.getReader();
+      for (;;) {
+        const {done, value} = await reader.read();
+        if (done) break;
+        pyodide.FS.write(fd, value, 0, value.length, offset);
+        offset += value.length;
+        if (onBytes) onBytes(offset, length);
+      }
+    } else {
+      const data = new Uint8Array(await response.arrayBuffer());
+      pyodide.FS.write(fd, data, 0, data.length, 0);
+      offset = data.length;
+      if (onBytes) onBytes(offset, length);
+    }
+  } finally {
+    pyodide.FS.close(fd);
+  }
+  return offset;
+}
+
+async function headSize(url) {
+  try {
+    const response = await fetch(url, {method: "HEAD", cache: "no-store"});
+    return Number(response.headers.get("Content-Length") || 0);
+  } catch (error) {
+    return 0;
+  }
+}
+
 async function boot(site) {
+  stage("engine", "run");
   progress("Pyodide…");
   pyodide = await loadPyodide({indexURL: PYODIDE_URL});
+  stage("engine", "done");
+
+  stage("packages", "run");
   progress(L("пакеты numpy, scipy, pillow…", "packages numpy, scipy, pillow…"));
   await pyodide.loadPackage(["numpy", "scipy", "pillow"]);
+  stage("packages", "done");
 
+  stage("code", "run");
   const files = await (await fetch(site + "py/files.json", {cache: "no-store"})).json();
   for (const name of files) {
     write("/w/py/" + name, await fetchBytes(site + "py/" + name, name));
   }
+  stage("code", "done");
   progress(L(`код DAMP: ${files.length} файлов`, `DAMP code: ${files.length} files`));
+
   const snapshot = (await (await fetch(site + "snapshot.txt", {cache: "no-store"})).text()).trim();
   const snapshotUrl = new URL(snapshot, new URL(site, location.href)).href;
   const snapshotFiles = ["snapshot.json", "graph.json"];
   // Массивы — частями (arrays.json), иначе одним arrays.npz.
   const listed = await fetch(snapshotUrl + "arrays.json", {cache: "no-store"});
-  if (listed.ok) snapshotFiles.push("arrays.json", ...(await listed.json()).parts);
-  else snapshotFiles.push("arrays.npz");
+  if (listed.ok) {
+    snapshotFiles.push("arrays.json");
+    for (const part of (await listed.json()).parts) snapshotFiles.push(typeof part === "string" ? part : part.name);
+  } else {
+    snapshotFiles.push("arrays.npz");
+  }
+  // Полоса прогресса снимка: размеры частей известны заранее (HEAD), а не по мере скачивания.
+  stage("snapshot", "run", 0, 0);
+  const sizes = new Map();
+  for (const name of snapshotFiles) sizes.set(name, await headSize(snapshotUrl + name));
+  const total = [...sizes.values()].reduce((sum, value) => sum + value, 0);
+  let done = 0;
   for (const name of snapshotFiles) {
     progress(L(`снимок: ${name}…`, `snapshot: ${name}…`));
-    write("/w/data/snapshot/" + name, await fetchBytes(snapshotUrl + name, name));
+    const bytes = await fetchToFs(snapshotUrl + name, "/w/data/snapshot/" + name, name,
+      offset => stage("snapshot", "run", done + offset, total));
+    done += bytes;
+    stage("snapshot", "run", done, total);
   }
+  stage("snapshot", "done", done, total);
+
+  stage("kernel", "run");
   const kernel = await DampKernel.init(site);
+  stage("kernel", "done");
   progress(L(`ядро сходства: ${kernel.simd ? "SIMD" : "скалярное"} (${Math.round(kernel.bytes / 65536)} страниц памяти)`,
             `similarity kernel: ${kernel.simd ? "SIMD" : "scalar"} (${Math.round(kernel.bytes / 65536)} pages of memory)`));
+
+  stage("cycle", "run");
   progress(L("обученный цикл загружается…", "loading the trained cycle…"));
   pyodide.runPython(`
 import os, sys
@@ -75,6 +149,7 @@ from browser_engine import Engine
 engine = Engine("/w/data/snapshot")
 `);
   engine = pyodide.globals.get("engine");
+  stage("cycle", "done");
   progress(L("готово", "ready"));
 }
 

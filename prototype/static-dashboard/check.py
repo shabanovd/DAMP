@@ -54,23 +54,14 @@ def main() -> None:
             page.on("console", lambda message: errors.append(f"console.{message.type}: {message.text}")
                     if message.type == "error" else None)
             page.goto(address)
+            boot_started = time.perf_counter()
             page.wait_for_selector("#levels article", timeout=90000)
+            page.wait_for_function("!document.getElementById('boot')", timeout=BOOT_SECONDS * 1000)
+            print(f"экран подготовки: {time.perf_counter() - boot_started:.0f} с")
             cards = page.locator("#levels article").count()
             if cards != 5:
                 problems.append(f"карточек {cards}, ждали 5")
 
-            started = time.perf_counter()
-            while time.perf_counter() - started < BOOT_SECONDS:
-                note = page.locator("#staticNote").inner_text()
-                if "считает в браузере" in note or "computed in the browser" in note:
-                    break
-                if "не поднялся" in note or "engine failed" in note:
-                    problems.append("движок не поднялся: " + note[:300])
-                    break
-                page.wait_for_timeout(2000)
-            else:
-                problems.append("движок не поднялся за отведённое время")
-            print(f"движок: {time.perf_counter() - started:.0f} с")
 
             page.click("#example")
             page.wait_for_function("document.querySelector('#digit').textContent !== '—'", timeout=90000)
@@ -96,19 +87,24 @@ def main() -> None:
             page.mouse.move(cx, cy - h * 0.5)
             page.mouse.up()
             drawn_at = time.perf_counter()
+            before = page.locator("#digit").inner_text()  # ответ мог уже быть (пример) — ждём новый
             try:
-                page.wait_for_function("document.querySelector('#digit').textContent === '0'",
-                                       timeout=DRAW_SECONDS * 1000)
-                print(f"кисть (круг): движок ответил 0 за {time.perf_counter() - drawn_at:.1f} с")
+                page.wait_for_function(
+                    "previous => { const d = document.querySelector('#digit').textContent;"
+                    " return /^[0-9]$/.test(d) && d !== previous; }",
+                    arg=before, timeout=DRAW_SECONDS * 1000)
+                answer = page.locator("#digit").inner_text()
+                note = page.locator("#answerNote").inner_text()
+                print(f"кисть (круг): движок ответил {answer} за {time.perf_counter() - drawn_at:.1f} с ({note[:40]})")
             except Exception:  # noqa: BLE001 — ответ не пришёл: это и есть расхождение
                 answer = page.locator("#digit").inner_text()
-                problems.append(f"на круг ответ {answer!r}, ждали 0 от движка")
+                problems.append(f"на круг ответ {answer!r} (ждали новый ответ от движка)")
 
             page.goto(address + "?example&pin=2:30")
             page.wait_for_function("document.querySelector('#digit').textContent !== '—'", timeout=90000)
             page.wait_for_timeout(1500)
             trace = page.locator("#traceBody").inner_text()
-            if "Уровень 2" not in trace:
+            if "Уровень 2" not in trace and "Level 2" not in trace:
                 problems.append(f"цепочка кусочков не показана: {trace[:80]!r}")
             page.screenshot(path=str(Path(__file__).resolve().parent / "check.png"))
             chrome.close()

@@ -1,0 +1,63 @@
+/* Экран подготовки движка: список этапов и полоса прогресса (пока страница грузится). */
+#boot {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #0b0f16;
+  color: #d7dde8;
+  font: 15px/1.5 "Segoe UI", system-ui, sans-serif;
+  transition: opacity 0.35s ease;
+}
+#boot.hidden { opacity: 0; pointer-events: none; }
+#boot .panel { width: min(560px, 92vw); }
+#boot h1 { margin: 0 0 4px; font-size: 22px; font-weight: 600; color: #fff; }
+#boot .sub { margin: 0 0 22px; color: #8b96a8; font-size: 13px; }
+#boot ul { list-style: none; margin: 0 0 18px; padding: 0; }
+#boot li {
+  display: grid;
+  grid-template-columns: 22px 1fr auto;
+  align-items: baseline;
+  gap: 10px;
+  padding: 4px 0;
+  color: #8b96a8;
+}
+#boot li .mark { color: #4b586c; text-align: center; }
+#boot li.run { color: #d7dde8; }
+#boot li.run .mark { color: #f2b544; }
+#boot li.done { color: #a7b3c4; }
+#boot li.done .mark { color: #57d38c; }
+#boot li.error { color: #ff8a8a; }
+#boot li.error .mark { color: #ff6b6b; }
+#boot li .size { font-variant-numeric: tabular-nums; color: #6c788b; font-size: 12px; }
+#boot .bar {
+  height: 6px;
+  border-radius: 3px;
+  background: #1c2534;
+  overflow: hidden;
+  margin-bottom: 10px;
+}
+#boot .bar > div {
+  height: 100%;
+  width: 0;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #f2b544, #e8892f);
+  transition: width 0.2s ease;
+}
+#boot .bar.indeterminate > div { width: 35%; animation: boot-slide 1.2s ease-in-out infinite; }
+@keyframes boot-slide { 0% { margin-left: -35%; } 100% { margin-left: 100%; } }
+#boot .foot { display: flex; justify-content: space-between; gap: 12px; color: #6c788b; font-size: 12px; }
+#boot .error-text { color: #ff8a8a; margin: 0 0 12px; white-space: pre-wrap; }
+#boot button {
+  background: #223047;
+  color: #d7dde8;
+  border: 1px solid #33445f;
+  border-radius: 6px;
+  padding: 6px 14px;
+  cursor: pointer;
+  font: inherit;
+}
+#boot button:hover { background: #2b3c56; }
+#boot .hidden { display: none; }

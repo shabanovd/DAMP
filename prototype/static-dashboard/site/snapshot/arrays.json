@@ -1,1 +1,1 @@
-{"parts": ["arrays.000.npz", "arrays.001.npz", "arrays.002.npz", "arrays.003.npz", "arrays.004.npz"]}
+{"parts": [{"name": "arrays.000.npz", "bytes": 43112746}, {"name": "arrays.001.npz", "bytes": 35996589}, {"name": "arrays.002.npz", "bytes": 30891270}, {"name": "arrays.003.npz", "bytes": 62070449}, {"name": "arrays.004.npz", "bytes": 2225065}]}

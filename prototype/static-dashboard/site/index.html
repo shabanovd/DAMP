@@ -7,6 +7,7 @@
 <meta name="description" content="DAMP live dashboard: draw a digit, see the sparse codes, the level maps and the detectors of a trained cycle — computed in the browser.">
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="dashboard.css">
+<link rel="stylesheet" href="boot.css">
 <script>
   // Язык: ?lang= → localStorage → английский. Ставится до скриптов страницы.
   (() => {
@@ -22,6 +23,17 @@
         data-domains="daiylabs.com,media.daiylabs.com"></script>
 </head>
 <body>
+<div id="boot">
+  <div class="panel">
+    <h1>DAMP <span data-en="live dashboard">живой дашборд</span></h1>
+    <p class="sub" data-en="Preparing the engine — Python, the trained cycle and the maps are loaded into this page.">Подготовка движка — Python, обученный цикл и карты загружаются в эту страницу.</p>
+    <ul id="bootList"></ul>
+    <div class="bar"><div id="bootBar"></div></div>
+    <p id="bootError" class="error-text hidden"></p>
+    <div class="foot" id="bootFoot"></div>
+    <p><button id="bootRetry" class="hidden" data-en="Retry">Повторить</button></p>
+  </div>
+</div>
 <header>
   <h1>DAMP <span data-en="live dashboard">живой дашборд</span></h1>
   <span id="status" class="muted" data-en="loading the trained cycle…">загружаю обученный цикл…</span>
@@ -64,6 +76,7 @@
   <div id="traceBody"></div>
 </footer>
 <div id="tip" hidden></div>
+<script src="boot.js"></script>
 <script src="api.js"></script>
 <script src="i18n.js"></script>
 </body>

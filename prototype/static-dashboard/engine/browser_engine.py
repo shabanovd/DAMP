@@ -458,8 +458,9 @@ def _load_snapshot_parts() -> None:
         sys.setrecursionlimit(max(limit, 20000))
         try:
             arrays = {}
-            names = ([str(name) for name in json.loads(parts_path.read_text(encoding="utf-8"))["parts"]]
-                     if parts_path.exists() else [single.name])
+            listed = json.loads(parts_path.read_text(encoding="utf-8"))["parts"] if parts_path.exists() else []
+            # Часть — имя строкой (старый формат) или {"name", "bytes"} (новый, с размером для полосы прогресса).
+            names = [part if isinstance(part, str) else str(part["name"]) for part in listed] or [single.name]
             for name in names:
                 with np.load(folder / name, allow_pickle=False) as part:
                     for key in part.files:
