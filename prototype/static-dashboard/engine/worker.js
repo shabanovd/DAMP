@@ -101,12 +101,20 @@ async function boot(site) {
   stage("packages", "done");
 
   stage("code", "run");
-  const files = await (await fetch(site + "py/files.json", {cache: "no-store"})).json();
-  for (const name of files) {
-    write("/w/py/" + name, await fetchBytes(site + "py/" + name, name));
+  // Код — одним архивом, если он есть: один запрос вместо девяноста (на публичном хосте это секунды задержек).
+  const archive = await fetch(site + "py/py.zip", {cache: "no-store"});
+  if (archive.ok) {
+    const total = Number(archive.headers.get("Content-Length") || 0);
+    const data = new Uint8Array(await archive.arrayBuffer());
+    write("/w/py.zip", data);
+    stage("code", "run", data.length, total || data.length);
+    progress(L("код DAMP: архив", "DAMP code: archive"));
+  } else {
+    const files = await (await fetch(site + "py/files.json", {cache: "no-store"})).json();
+    for (const name of files) write("/w/py/" + name, await fetchBytes(site + "py/" + name, name));
+    progress(L(`код DAMP: ${files.length} файлов`, `DAMP code: ${files.length} files`));
   }
   stage("code", "done");
-  progress(L(`код DAMP: ${files.length} файлов`, `DAMP code: ${files.length} files`));
 
   const snapshot = (await (await fetch(site + "snapshot.txt", {cache: "no-store"})).text()).trim();
   const snapshotUrl = new URL(snapshot, new URL(site, location.href)).href;
@@ -143,8 +151,9 @@ async function boot(site) {
   stage("cycle", "run");
   progress(L("обученный цикл загружается…", "loading the trained cycle…"));
   pyodide.runPython(`
-import os, sys
+import os, sys, zipfile
 os.environ["RERUN"] = "off"
+zipfile.ZipFile("/w/py.zip").extractall("/w")  # код одним архивом — распаковка на месте
 sys.path[:0] = ["/w/py/system", "/w/py/client", "/w/py"]
 from browser_engine import Engine
 engine = Engine("/w/data/snapshot")

@@ -170,6 +170,13 @@ def main() -> None:
     # Воркер кладёт в файловую систему Python ровно этот список: код DAMP, свой config.toml и движок.
     names = sorted(shipped + ["client/config.toml", "browser_engine.py", "rerun.py"])
     (out / "py" / "files.json").write_text(json.dumps(names), encoding="utf-8")
+    # Код одним архивом: браузер делает один запрос вместо 91 (на публичном хосте это ~9 с задержек).
+    import zipfile
+
+    with zipfile.ZipFile(out / "py" / "py.zip", "w", zipfile.ZIP_DEFLATED) as archive:
+        for name in names:
+            archive.write(out / "py" / name, "py/" + name)
+    print(f"  код одним архивом: {(out / 'py' / 'py.zip').stat().st_size / 1e6:.1f} МБ")
     # Снимок для браузера: без ссылок на torch (prepare_snapshot.py), arrays.npz — ссылкой на исходный файл.
     sys.path.insert(0, str(here / "engine"))
     sys.argv = ["prepare_snapshot", "--compressed"]
