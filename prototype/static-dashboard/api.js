@@ -31,26 +31,42 @@
   let modelReady = false, engineReady = false;
   const maybeDone = () => { if (modelReady && engineReady && boot) boot.done(); };
 
-  /** Модель карт (39 МБ) — потоком: байты идут в экран подготовки, страница не держит полную копию. */
+  /** Имена частей модели: хеш содержимого лежит в build.json (его читаем без кеша, части — из кеша). */
+  async function modelNames() {
+    try {
+      const response = await original(new URL("build.json", DATA), {cache: "no-store"});
+      if (response.ok) {
+        const listed = (await response.json()).model;
+        return Array.isArray(listed) ? listed : listed ? [listed] : ["model.json"];
+      }
+    } catch (error) { /* старая сборка без build.json */ }
+    return ["model.json"];
+  }
+
+  /** Модель карт — кусками ≤16 МБ (большие файлы браузер в кеш не кладёт), потоком, с прогрессом. */
   async function loadModel() {
-    const response = await original(new URL("model.json", DATA), {cache: "no-store"});
-    if (!response.ok) throw new Error(`model.json: HTTP ${response.status}`);
-    const total = Number(response.headers.get("Content-Length") || 0);
-    if (boot) boot.set("model", "run", 0, total);
-    const reader = response.body.getReader();
-    const chunks = [];
-    let bytes = 0;
-    for (;;) {
-      const {done, value} = await reader.read();
-      if (done) break;
-      chunks.push(value);
-      bytes += value.length;
-      if (boot) boot.set("model", "run", bytes, total);
+    const names = await modelNames();
+    const decoder = new TextDecoder("utf-8");
+    let text = "", bytes = 0, total = 0, measured = false;
+    if (boot) boot.set("model", "run", 0, 0);
+    for (const name of names) {
+      const response = await original(new URL(name, DATA), {cache: "force-cache"});
+      if (!response.ok) throw new Error(`${name}: HTTP ${response.status}`);
+      total += Number(response.headers.get("Content-Length") || 0);
+      const reader = response.body.getReader();
+      for (;;) {
+        const {done, value} = await reader.read();
+        if (done) break;
+        bytes += value.length;
+        text += decoder.decode(value, {stream: true});
+        if (boot) boot.set("model", "run", bytes, total);
+      }
+      measured = true;
     }
+    text += decoder.decode();
     if (boot) boot.set("model", "done", bytes, total);
     modelReady = true;
     maybeDone();
-    const text = new TextDecoder().decode(await new Blob(chunks).arrayBuffer());
     return JSON.parse(text);
   }
 

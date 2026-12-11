@@ -51,8 +51,8 @@ async function fetchBytes(url, what) {
 }
 
 /** Скачать файл в файловую систему Python потоком: байты идут в FS кусками, без целой копии в памяти JS. */
-async function fetchToFs(url, path, what, onBytes) {
-  const response = await fetch(url, {cache: "no-store"});
+async function fetchToFs(url, path, what, onBytes, cache = "no-store") {
+  const response = await fetch(url, {cache});
   if (!response.ok) throw new Error(`${what}: HTTP ${response.status} (${url})`);
   const length = Number(response.headers.get("Content-Length") || 0);
   ensureDir(path);
@@ -102,7 +102,7 @@ async function boot(site) {
 
   stage("code", "run");
   // Код — одним архивом, если он есть: один запрос вместо девяноста (на публичном хосте это секунды задержек).
-  const archive = await fetch(site + "py/py.zip", {cache: "no-store"});
+  const archive = await fetch(`${site}py/py.zip?v=${BUILD}`, {cache: "default"});
   if (archive.ok) {
     const total = Number(archive.headers.get("Content-Length") || 0);
     const data = new Uint8Array(await archive.arrayBuffer());
@@ -121,22 +121,33 @@ async function boot(site) {
   const snapshotFiles = ["snapshot.json", "graph.json"];
   // Массивы — частями (arrays.json), иначе одним arrays.npz.
   const listed = await fetch(snapshotUrl + "arrays.json", {cache: "no-store"});
-  if (listed.ok) {
+  const snapshotList = listed.ok ? await listed.json() : null;
+  if (snapshotList) {
     snapshotFiles.push("arrays.json");
-    for (const part of (await listed.json()).parts) snapshotFiles.push(typeof part === "string" ? part : part.name);
+    for (const part of snapshotList.parts ?? []) snapshotFiles.push(typeof part === "string" ? part : part.name);
   } else {
     snapshotFiles.push("arrays.npz");
   }
-  // Полоса прогресса снимка: размеры частей известны заранее (HEAD), а не по мере скачивания.
+  // Полоса прогресса снимка: размеры частей уже известны из arrays.json (без HEAD-запросов, которые сбрасывают кеш).
   stage("snapshot", "run", 0, 0);
   const sizes = new Map();
-  for (const name of snapshotFiles) sizes.set(name, await headSize(snapshotUrl + name));
+  for (const name of snapshotFiles) sizes.set(name, 0);
+  for (const part of (snapshotList?.parts ?? [])) {
+    sizes.set(typeof part === "string" ? part : part.name, Number(part.bytes) || 0);
+  }
+  for (const [name, bytes] of Object.entries(snapshotList?.extra ?? {})) sizes.set(name, Number(bytes) || 0);
+  if (![...sizes.values()].some(Boolean)) {
+    for (const name of snapshotFiles) sizes.set(name, await headSize(snapshotUrl + name));
+  }
   const total = [...sizes.values()].reduce((sum, value) => sum + value, 0);
   let done = 0;
   for (const name of snapshotFiles) {
     progress(L(`снимок: ${name}…`, `snapshot: ${name}…`));
+    // Части снимка названы хешем содержимого — их можно брать из кеша браузера, не перепроверяя.
+    // Части снимка названы хешем содержимого — берём из кеша; служебные json перепроверяются, но не качаются заново, если не менялись.
+    const cached = name.startsWith("arrays-") ? "force-cache" : name === "arrays.json" ? "no-store" : "default";
     const bytes = await fetchToFs(snapshotUrl + name, "/w/data/snapshot/" + name, name,
-      offset => stage("snapshot", "run", done + offset, total));
+      offset => stage("snapshot", "run", done + offset, total), cached);
     done += bytes;
     stage("snapshot", "run", done, total);
   }

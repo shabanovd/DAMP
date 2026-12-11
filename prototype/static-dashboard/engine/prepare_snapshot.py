@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
 
@@ -54,7 +55,8 @@ def main() -> None:
     parser.add_argument("--source", type=Path, default=SOURCE)
     parser.add_argument("--target", type=Path, default=TARGET)
     parser.add_argument("--compressed", action="store_true", help="сжать части (дольше грузится, меньше по размеру)")
-    parser.add_argument("--part-mb", type=float, default=90.0, help="предел части в МБ (лимит Pages — 100 МБ на файл)")
+    parser.add_argument("--part-mb", type=float, default=16.0,
+                        help="предел части в МБ: большие файлы Chrome в кеш не кладёт (проверено: 43 МБ не кешируется)")
     parser.add_argument("--keep-all", action="store_true", help="оставить все массивы (только чистка torch)")
     args = parser.parse_args()
     source, target = args.source, args.target
@@ -78,6 +80,8 @@ def main() -> None:
     # Массивы частями: Pages не отдаёт файлы больше 100 МБ. Крупные — первыми, чтобы частей было меньше.
     for old in list(target.glob("arrays*.npz")):
         old.unlink()
+    for old in list(target.glob("arrays-*.npz")):
+        old.unlink()
     limit = float(args.part_mb) * 1e6
     order = sorted(values, key=lambda name: -values[name].nbytes)
     parts: list[dict] = []
@@ -90,13 +94,22 @@ def main() -> None:
     writer = np.savez_compressed if args.compressed else np.savez
     for part in parts:
         writer(target / part["name"], **{name: values[name] for name in part["names"]})
-    # Имя и размер каждой части: по ним страница рисует полосу прогресса, не дожидаясь заголовков.
-    (target / "arrays.json").write_text(
-        json.dumps({"parts": [{"name": part["name"], "bytes": (target / part["name"]).stat().st_size} for part in parts]}),
-        encoding="utf-8",
-    )
+    # Имя части — хеш её содержимого: неизменный файл получает неизменный адрес и кешируется браузером навсегда,
+    # а после переобучения имя меняется и файл скачается заново. np.savez детерминирован (фиксированное время в zip),
+    # поэтому хеш не меняется от сборки к сборке при тех же данных.
+    listed = []
+    for part in parts:
+        path = target / part["name"]
+        digest = hashlib.sha1(path.read_bytes()).hexdigest()[:10]
+        name = f"arrays-{digest}.npz"
+        path.rename(target / name)
+        part["name"] = name  # сводка ниже считает размеры по новым именам
+        listed.append({"name": name, "bytes": (target / name).stat().st_size, "sha1": digest})
     (target / "graph.json").write_text(json.dumps(cleaned, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     (target / "snapshot.json").write_bytes((source / "snapshot.json").read_bytes())
+    # Размеры служебных файлов — в arrays.json: полоса прогресса не делает HEAD-запросов (они сбрасывают кеш).
+    extra = {name: (target / name).stat().st_size for name in ("snapshot.json", "graph.json")}
+    (target / "arrays.json").write_text(json.dumps({"parts": listed, "extra": extra}), encoding="utf-8")
 
     before = (source / "arrays.npz").stat().st_size
     after = sum((target / part["name"]).stat().st_size for part in parts)

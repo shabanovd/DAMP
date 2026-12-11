@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import hashlib
 import json
 import shutil
 import sys
@@ -105,12 +106,26 @@ def main() -> None:
 
     print("модель…", end="", flush=True)
     model = api(f"{args.server}/api/model")
-    (data / "model.json").write_text(json.dumps(model, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    print(f" {bytes_of(data / 'model.json'):.1f} МБ")
+    for old in list(data.glob("model*.json")):
+        old.unlink()  # прежние имена модели (с хешем и без)
+    # Модель — с хешем содержимого в имени и кусками ≤16 МБ: большие файлы Chrome в кеш не кладёт.
+    model_bytes = json.dumps(model, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    digest = hashlib.sha1(model_bytes).hexdigest()[:10]
+    chunk = 16_000_000
+    pieces = [model_bytes[i:i + chunk] for i in range(0, len(model_bytes), chunk)]
+    names = []
+    for number, piece in enumerate(pieces):
+        name = f"model-{digest}-{number:02d}.json"
+        (data / name).write_bytes(piece)
+        names.append(name)
+    (data / "build.json").write_text(json.dumps({"model": names}), encoding="utf-8")
+    print(f" {len(model_bytes) / 1e6:.1f} МБ в {len(names)} частях (model-{digest}-…)")
 
     manifest = []
     if reused is not None:
-        shutil.copytree(reused, data, dirs_exist_ok=True)
+        # Берём только заготовки: модель и снимок собираются заново и получают имена по своему содержимому.
+        shutil.copytree(reused / "sights", data / "sights", dirs_exist_ok=True)
+        shutil.copyfile(reused / "manifest.json", data / "manifest.json")
         manifest = json.loads((data / "manifest.json").read_text(encoding="utf-8"))["items"]
         print(f"  заготовки: взяты из прошлой сборки ({len(manifest)})")
     for digit, picture, mnist in ([] if reused is not None else pictures(digits)):
